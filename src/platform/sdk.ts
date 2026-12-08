@@ -1,35 +1,56 @@
 // PROTECTED FILE. The only channel between a game and the page that hosts it.
 //
 // A game runs in a sandboxed iframe on its own origin with no network access.
-// It can tell the host four things (ready, gameplay started, game over, state
-// snapshot). The host can tell it two things: which of the game's items the
-// player has, and that the player paid to continue. The game never sees a
-// wallet, an address, a balance or a price. The host sells the items.
+// It can tell the host that it is ready, that a run started, that a run ended
+// (with a score and whether the player won), and it can ask the host to keep a
+// small blob of settings. The host can tell it which of the game's items the
+// player has, hand back the saved blob, and say that the player paid to
+// continue. The game never sees a wallet, an address, a balance or a price.
+//
+// Games do not use this file directly. They use the kit in ./kit, which calls it.
 
+export type Phase = 'title' | 'playing' | 'paused' | 'ended' | 'preview';
+
+/** What the platform's automated play test reads. Written by the kit every frame. */
 export type GameSnapshot = {
-  scene: 'title' | 'play' | 'gameover';
+  phase: Phase;
   score: number;
+  progress: number;
+  health: number;
+  stats: Record<string, number>;
   tick: number;
-  playerX: number;
-  playerY: number;
-  /** Numbers that describe the run's rules right now (lives, speed, shield...). */
-  stats?: Record<string, number>;
+  runSeconds: number;
+  fps: number;
+  triangles: number;
+  drawCalls: number;
+  shadows: boolean;
+  audioPeak: number;
+  camera: [number, number, number];
+  yaw: number;
+  pitch: number;
+  device: 'keyboard' | 'touch' | 'gamepad';
 };
 
 type Outbound =
   | { type: 'hello' }
   | { type: 'ready' }
   | { type: 'gameplayStart' }
-  | { type: 'gameOver'; score: number };
+  | { type: 'gameOver'; score: number; won: boolean }
+  | { type: 'save'; data: string };
 
 const NS = 'arcade-sdk';
 const HOST_NS = 'arcade-host';
-const VERSION = 1;
+const VERSION = 2;
 const ITEM_ID = /^[a-z][a-z0-9-]{1,23}$/;
+export const SAVE_LIMIT = 4096;
 
-let snapshot: GameSnapshot = { scene: 'title', score: 0, tick: 0, playerX: 0, playerY: 0 };
+let snapshot: GameSnapshot = {
+  phase: 'title', score: 0, progress: 0, health: 1, stats: {}, tick: 0, runSeconds: 0, fps: 0,
+  triangles: 0, drawCalls: 0, shadows: false, audioPeak: 0, camera: [0, 0, 0], yaw: 0, pitch: 0, device: 'keyboard',
+};
 let readySent = false;
 let owned = new Set<string>();
+let saved = '';
 let continueHandler: (() => void) | null = null;
 let canContinue = false;
 let resolveConnected: (() => void) | null = null;
@@ -50,6 +71,7 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (!m || typeof m !== 'object' || m.ns !== HOST_NS || m.v !== VERSION) return;
   if (m.type === 'inventory' && Array.isArray(m.owned) && m.owned.length <= 16) {
     owned = new Set(m.owned.filter((id: unknown): id is string => typeof id === 'string' && ITEM_ID.test(id)));
+    if (typeof m.saved === 'string' && m.saved.length <= SAVE_LIMIT) saved = m.saved;
     resolveConnected?.();
     resolveConnected = null;
   } else if (m.type === 'continue' && canContinue && continueHandler) {
@@ -59,9 +81,9 @@ window.addEventListener('message', (event: MessageEvent) => {
 });
 
 /**
- * Used by src/main.tsx before the game starts: asks the host which items the
- * player has. Resolves at once when the game runs on its own, and after a
- * short wait if the host does not answer, so a game always starts.
+ * Asks the host which items the player has and for the saved settings.
+ * Resolves at once when the game runs on its own, and after a short wait if
+ * the host does not answer, so a game always starts.
  */
 export function connect(timeoutMs = 600): Promise<void> {
   if (window.parent === window) return Promise.resolve();
@@ -76,42 +98,46 @@ export function connect(timeoutMs = 600): Promise<void> {
 }
 
 export const platform = {
-  /** Call once, when the title screen is interactive. */
   ready(): void {
     if (readySent) return;
     readySent = true;
     send({ type: 'ready' });
   },
-  /** Call each time a new run begins (not when a run is continued). */
   gameplayStart(): void {
     canContinue = false;
     send({ type: 'gameplayStart' });
   },
-  /** Call once each time the player loses. Score must be a finite number. */
-  gameOver(score: number): void {
-    canContinue = true;
-    send({ type: 'gameOver', score: Number.isFinite(score) ? Math.floor(score) : 0 });
+  /** A run ended. A lost run can be continued if the player pays; a won run cannot. */
+  gameOver(score: number, won: boolean): void {
+    canContinue = !won;
+    send({ type: 'gameOver', score: Number.isFinite(score) ? Math.max(0, Math.floor(score)) : 0, won: !!won });
   },
-  /** Call every frame with the current state. Read by the platform's tests. */
   report(next: GameSnapshot): void {
     snapshot = next;
   },
-  /** True if the player has the item with this id from src/game/items.json. Read it at the start of each run. */
   owns(itemId: string): boolean {
     return owned.has(itemId);
   },
-  /**
-   * Register what happens when the player pays to continue after losing:
-   * resume the same run with the score kept. Called at most once per loss.
-   */
+  /** Used by the item preview, which shows an item whether or not the player has it. */
+  setOwnedForPreview(ids: string[]): void {
+    owned = new Set(ids.filter((id) => ITEM_ID.test(id)));
+  },
   onContinue(handler: () => void): void {
     continueHandler = handler;
+  },
+  loadSaved(): string {
+    return saved;
+  },
+  save(data: string): void {
+    if (data.length > SAVE_LIMIT) return;
+    saved = data;
+    send({ type: 'save', data });
   },
 };
 
 // Read-only state hook used by the platform's automated play test.
 Object.defineProperty(window, '__gameState', {
-  value: () => ({ ...snapshot, stats: { ...(snapshot.stats ?? {}) } }),
+  value: () => ({ ...snapshot, stats: { ...snapshot.stats }, camera: [...snapshot.camera] }),
   writable: false,
   configurable: false,
 });

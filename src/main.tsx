@@ -3,6 +3,7 @@ import { useEffect, useRef } from 'react';
 import { createRoot } from 'react-dom/client';
 import Phaser from 'phaser';
 import { gameDefinition } from './game';
+import { connect } from './platform/sdk';
 
 export const GAME_WIDTH = 720;
 export const GAME_HEIGHT = 1080;
@@ -36,4 +37,5 @@ for (const type of ['pointerdown', 'mousedown', 'touchstart']) {
 }
 
 document.title = gameDefinition.title;
-createRoot(document.getElementById('root')!).render(<GameHost />);
+// Learn which items the player has before the first scene runs.
+connect().then(() => createRoot(document.getElementById('root')!).render(<GameHost />));

@@ -6,6 +6,11 @@ type Faller = { shape: Phaser.GameObjects.Shape; kind: 'rock' | 'star'; speed: n
 const PLAYER_SPEED = 520; // pixels per second
 const PLAYER_SIZE = 64;
 
+// Item ids from ../items.json. The platform sells them; the game only asks
+// whether the player has them.
+const SKIN_GOLD = 'gold-ship';
+const PERK_SHIELD = 'shield';
+
 export class PlayScene extends Phaser.Scene {
   private player!: Phaser.GameObjects.Rectangle;
   private scoreText!: Phaser.GameObjects.Text;
@@ -19,29 +24,41 @@ export class PlayScene extends Phaser.Scene {
   private spawnTimer = 0;
   private aimedTimer = 0;
   private ended = false;
+  private shield = 0;
 
   constructor() {
     super('play');
   }
 
-  create(): void {
+  // continueFrom is set when the player paid to continue after losing: the
+  // same run carries on with its score.
+  create(data: { continueFrom?: number }): void {
     const { width, height } = this.scale;
+    const resumed = typeof data?.continueFrom === 'number';
     this.fallers = [];
-    this.score = 0;
+    this.score = resumed ? (data.continueFrom as number) : 0;
     this.tick = 0;
     this.elapsed = 0;
     this.spawnTimer = 0;
     this.aimedTimer = 0;
     this.ended = false;
 
-    this.player = this.add.rectangle(width / 2, height - 140, PLAYER_SIZE, PLAYER_SIZE, 0x8ecae6);
-    this.scoreText = this.add.text(24, 24, 'Score 0', { fontFamily: 'monospace', fontSize: '36px', color: '#ffffff' });
+    // Items are read at the start of every run.
+    const gold = platform.owns(SKIN_GOLD);
+    this.shield = platform.owns(PERK_SHIELD) ? 1 : 0;
+
+    this.player = this.add.rectangle(width / 2, height - 140, PLAYER_SIZE, PLAYER_SIZE, gold ? 0xffc300 : 0x8ecae6);
+    if (gold) this.player.setStrokeStyle(6, 0xfff3b0);
+    this.scoreText = this.add.text(24, 24, `Score ${this.score}`, { fontFamily: 'monospace', fontSize: '36px', color: '#ffffff' });
 
     this.cursors = this.input.keyboard?.createCursorKeys();
     this.keyA = this.input.keyboard?.addKey('A');
     this.keyD = this.input.keyboard?.addKey('D');
 
-    platform.gameplayStart();
+    this.reportState('play');
+    if (!resumed) {
+      platform.gameplayStart();
+    }
   }
 
   update(_time: number, deltaMs: number): void {
@@ -86,6 +103,12 @@ export class PlayScene extends Phaser.Scene {
         this.scoreText.setText(`Score ${this.score}`);
         faller.shape.destroy();
         this.fallers.splice(i, 1);
+      } else if (hit && this.shield > 0) {
+        // The shield perk absorbs one rock per run.
+        this.shield -= 1;
+        this.cameras.main.flash(150, 142, 202, 230);
+        faller.shape.destroy();
+        this.fallers.splice(i, 1);
       } else if (hit) {
         this.end();
         return;
@@ -95,7 +118,18 @@ export class PlayScene extends Phaser.Scene {
       }
     }
 
-    platform.report({ scene: 'play', score: this.score, tick: this.tick, playerX: this.player.x, playerY: this.player.y });
+    this.reportState('play');
+  }
+
+  private reportState(scene: 'play' | 'gameover'): void {
+    platform.report({
+      scene,
+      score: this.score,
+      tick: this.tick,
+      playerX: this.player.x,
+      playerY: this.player.y,
+      stats: { shield: this.shield, speed: PLAYER_SPEED },
+    });
   }
 
   private spawn(kind: 'rock' | 'star', x: number, difficulty: number): void {
@@ -108,7 +142,7 @@ export class PlayScene extends Phaser.Scene {
 
   private end(): void {
     this.ended = true;
-    platform.report({ scene: 'gameover', score: this.score, tick: this.tick, playerX: this.player.x, playerY: this.player.y });
+    this.reportState('gameover');
     platform.gameOver(this.score);
     this.scene.start('gameover', { score: this.score });
   }

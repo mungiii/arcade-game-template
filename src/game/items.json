@@ -1,0 +1,25 @@
+{
+  "items": [
+    {
+      "id": "gold-ship",
+      "kind": "skin",
+      "name": "Gold ship",
+      "description": "Turns your ship gold with a bright outline.",
+      "tier": 1
+    },
+    {
+      "id": "shield",
+      "kind": "perk",
+      "name": "Shield",
+      "description": "Survive the first rock that hits you in each run.",
+      "tier": 2
+    },
+    {
+      "id": "coin",
+      "kind": "coin",
+      "name": "Continue",
+      "description": "Carry on from where you fell with your score kept.",
+      "tier": 1
+    }
+  ]
+}

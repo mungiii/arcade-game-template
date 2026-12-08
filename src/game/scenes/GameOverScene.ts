@@ -21,9 +21,13 @@ export class GameOverScene extends Phaser.Scene {
 
     platform.report({ scene: 'gameover', score, tick: 0, playerX: 0, playerY: 0 });
 
+    // If the player pays to continue, the same run carries on with its score.
+    platform.onContinue(() => this.scene.start('play', { continueFrom: score }));
+
     // Short delay so the key that was held when the run ended does not restart it.
     this.time.delayedCall(400, () => {
-      const restart = () => this.scene.start('play');
+      // Pass data explicitly: Phaser reuses the last data when none is given.
+      const restart = () => this.scene.start('play', {});
       this.input.keyboard?.once('keydown', restart);
       this.input.once('pointerdown', restart);
     });

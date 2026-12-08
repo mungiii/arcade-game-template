@@ -18,7 +18,7 @@ export class TitleScene extends Phaser.Scene {
       .text(width / 2, height * 0.62, 'Tap or press any key', { fontFamily: 'monospace', fontSize: '28px', color: '#8ecae6' })
       .setOrigin(0.5);
 
-    const start = () => this.scene.start('play');
+    const start = () => this.scene.start('play', {});
     this.input.keyboard?.once('keydown', start);
     this.input.once('pointerdown', start);
 

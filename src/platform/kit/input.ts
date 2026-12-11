@@ -67,6 +67,12 @@ export class Input implements InputState {
     window.addEventListener('keyup', (e) => this.keys.delete(e.code));
     window.addEventListener('blur', () => this.releaseAll());
     surface.addEventListener('contextmenu', (e) => e.preventDefault());
+    // The first touch anywhere counts, a tap on Play included: a run started by a tap has its pause
+    // and action buttons from its first frame (not from the first touch on the view), and is not
+    // taken for a keyboard-and-mouse player, for whom the kit would ask to capture the mouse.
+    window.addEventListener('pointerdown', (e) => {
+      if (e.pointerType === 'touch' && !this.sawTouch) { this.sawTouch = true; this.device = 'touch'; options.onTouch(); }
+    }, true);
 
     surface.addEventListener('pointerdown', (e) => {
       if (e.pointerType === 'touch') {
@@ -160,7 +166,10 @@ export class Input implements InputState {
     mx += this.stickVector.x;
     my += this.stickVector.y;
 
-    const pads = typeof navigator.getGamepads === 'function' ? navigator.getGamepads() : [];
+    // A frame that was not granted the controller throws here in Firefox and
+    // Safari. That must cost the player the controller, never the frame loop.
+    let pads: ReturnType<Navigator['getGamepads']> | never[] = [];
+    try { if (typeof navigator.getGamepads === 'function') pads = navigator.getGamepads(); } catch { /* not allowed in this frame: play on without a controller */ }
     let pausePressed = false;
     for (const pad of pads) {
       if (!pad || !pad.connected) continue;

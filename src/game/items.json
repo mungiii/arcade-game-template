@@ -1,9 +1,1 @@
-{
-  "items": [
-    { "id": "brass-lamplighter", "kind": "skin", "name": "Brass lamplighter", "description": "Polished brass casing and a golden lantern flame for your robot.", "tier": 1 },
-    { "id": "moonglass", "kind": "skin", "name": "Moonglass shell", "description": "White glass casing and a cold blue lantern flame. Worn instead of brass if you own both.", "tier": 2 },
-    { "id": "second-wind", "kind": "perk", "name": "Second wind", "description": "One more dash charge in every run: three instead of two.", "tier": 2 },
-    { "id": "wide-pulse", "kind": "perk", "name": "Wide pulse", "description": "Your light pulse reaches 8 metres instead of 6 in every run.", "tier": 3 },
-    { "id": "coin", "kind": "coin", "name": "Continue", "description": "Relight after you fall: the same run, with everything you lit still burning.", "tier": 1 }
-  ]
-}
+{ "items": [] }

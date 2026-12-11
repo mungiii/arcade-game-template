@@ -7,6 +7,10 @@
 //
 // This file is the rules of the run. The garden is in world.ts, the robot in
 // robot.ts, the hunters in wisps.ts, sound in audio.ts, textures in textures.ts.
+//
+// Like every game at launch it has no items: src/game/items.json is an empty
+// list, nothing here asks kit.owns, and there is no resume() and no preview.
+// examples/items shows the same game after an items update.
 import * as THREE from 'three';
 import { EffectComposer } from 'three/addons/postprocessing/EffectComposer.js';
 import { RenderPass } from 'three/addons/postprocessing/RenderPass.js';
@@ -16,7 +20,7 @@ import type { Game, GameDefinition, InputState, Kit, RunOptions } from '../platf
 import { createSound } from './audio';
 import { clearOverlay, drawOverlay, type Marker } from './overlay';
 import { Particles } from './particles';
-import { buildRobot, pickSkin, type Robot, type SkinId } from './robot';
+import { buildRobot } from './robot';
 import { Wisps, type WispEvents } from './wisps';
 import { glowTexture } from './textures';
 import { buildWorld, HALF, START } from './world';
@@ -37,8 +41,6 @@ const TOLL_GAP = 7;
 const BURN_SECONDS = 55;
 
 const WHITE = new THREE.Color(0xffffff);
-const PERK_DASH = 'second-wind';
-const PERK_PULSE = 'wide-pulse';
 
 function setup(kit: Kit): Game {
   const scene = new THREE.Scene();
@@ -52,8 +54,7 @@ function setup(kit: Kit): Game {
   const sound = createSound(kit);
   const total = world.braziers.length;
 
-  let skin: SkinId = pickSkin(kit.owns);
-  let robot: Robot = buildRobot(kit, skin);
+  const robot = buildRobot(kit);
   scene.add(robot.group);
   world.lanternLight.color.copy(robot.flameColor).lerp(WHITE, 0.4);
 
@@ -96,11 +97,11 @@ function setup(kit: Kit): Game {
   let hurtFlash = 0;
   let energy = 1;
   let flash = 0;
-  let maxDash = 2;
+  const maxDash = 2;
   let dashCharges = 2;
   let dashTimer = 0;
   let dashRefill = 0;
-  let pulseRange = 6;
+  const pulseRange = 6;
   let lit = 0;
   let channel = 0;
   let channelTarget = -2; // -2 nothing, -1 the bell, 0 and up a brazier
@@ -268,7 +269,7 @@ function setup(kit: Kit): Game {
     world.lanternLight.position.set(lanternAt.x + Math.sin(facing) * 0.4, lanternAt.y + 0.12, lanternAt.z + Math.cos(facing) * 0.4);
     flash = Math.max(0, flash - dt * 2.4);
     const flicker = 0.92 + Math.sin(clock * 13) * 0.04 + Math.sin(clock * 29) * 0.04;
-    // The lantern gutters when the robot has fallen, and comes back if the run is continued.
+    // The lantern gutters when the robot has fallen.
     const fallen = over && health <= 0;
     lanternDim += ((fallen ? 0.12 : 1) - lanternDim) * Math.min(1, dt * 3);
     world.lanternLight.intensity = (58 + flash * 220) * flicker * lanternDim;
@@ -318,23 +319,12 @@ function setup(kit: Kit): Game {
     camera,
     render,
     start(options: RunOptions) {
-      const wanted = pickSkin(kit.owns);
-      if (wanted !== skin) {
-        scene.remove(robot.group);
-        robot.dispose();
-        skin = wanted;
-        robot = buildRobot(kit, skin);
-        scene.add(robot.group);
-        world.lanternLight.color.copy(robot.flameColor).lerp(WHITE, 0.4);
-      }
       ringMaterial.color.copy(robot.flameColor);
       waveMaterial.color.copy(robot.flameColor);
       endless = options.mode === 'endless';
       const hard = options.difficulty === 'hard';
       pace = hard ? 1.2 : 1;
       damage = hard ? 0.34 : 0.25;
-      maxDash = kit.owns(PERK_DASH) ? 3 : 2;
-      pulseRange = kit.owns(PERK_PULSE) ? 8 : 6;
       stage = endless ? 'endless' : 'kindle';
       player.set(START.x, 0, START.z);
       velocity.set(0, 0, 0);
@@ -359,20 +349,6 @@ function setup(kit: Kit): Game {
       kit.hud.say(endless
         ? 'Braziers burn out in this mode. Keep as many alight as you can.'
         : `The garden has gone dark. Light the six braziers.${best > 0 ? ` Best so far: ${best}.` : ''}`, 6);
-    },
-    resume() {
-      health = 1;
-      energy = 1;
-      dashCharges = maxDash;
-      invulnerable = 3;
-      hurtFlash = 0;
-      over = false;
-      velocity.set(0, 0, 0);
-      wisps.clearNear(player.x, player.z, 22);
-      spawnIn = 4;
-      pulseAt(player.x, player.z, 10);
-      sound.play('ignite');
-      kit.hud.say('Relit. Everything you lit still burns.', 4);
     },
     update(dt: number, input: InputState) {
       time += dt;
@@ -507,7 +483,12 @@ function setup(kit: Kit): Game {
           over = true;
           sound.play('win');
           kit.store.set(bestSlot(), Math.max(Math.floor(score), Number(kit.store.get(bestSlot())) || 0));
-          kit.end({ won: true });
+          kit.end({
+            won: true,
+            title: 'The garden is lit',
+            reason: 'Six braziers burning, the bell rung, the Hollow broken, and you walked out by the north gate.',
+            results: [{ label: 'Time', value: `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` }, { label: 'Braziers lit', value: `${lit} of 6` }, { label: 'Tolls outlasted', value: String(tollsDone) }],
+          });
           return;
         }
       } else if (stage === 'endless') {
@@ -571,7 +552,7 @@ function setup(kit: Kit): Game {
           ? { x: 0, y: 4, z: 0, progress: channel / BELL_SECONDS }
           : { x: world.braziers[target].x, y: 3.2, z: world.braziers[target].z, progress: channel / LIGHT_SECONDS };
       }
-      drawOverlay(hud.canvas, { camera, markers, playerX: player.x, playerZ: player.z, health, hurt: hurtFlash, channel: ringAt, reducedMotion: kit.reducedMotion, time: clock });
+      drawOverlay(hud.canvas, hud.layout(), { camera, markers, playerX: player.x, playerZ: player.z, health, hurt: hurtFlash, channel: ringAt, reducedMotion: kit.reducedMotion, time: clock });
 
       if (health <= 0 && !over) {
         over = true;
@@ -579,7 +560,22 @@ function setup(kit: Kit): Game {
         sound.channel(0);
         particles.burst(player.x, 1, player.z, 50, 5, 1.2, 0.4, 2, 0.7, 0.3, 1);
         kit.store.set(bestSlot(), Math.max(Math.floor(score), Number(kit.store.get(bestSlot())) || 0));
-        kit.end({ won: false });
+        const where: Record<Stage, string> = {
+          kindle: 'Your casing failed before every brazier was lit.',
+          bell: 'Your casing failed on the way to the bell.',
+          toll: 'Your casing failed while the bell was still tolling.',
+          hollow: 'The Hollow put your lantern out.',
+          leave: 'Your casing failed within sight of the gate.',
+          endless: 'The night ran longer than your lantern.',
+        };
+        kit.end({
+          won: false,
+          title: 'The dark closed in',
+          reason: where[stage],
+          results: endless
+            ? [{ label: 'Time held', value: `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` }, { label: 'Braziers lit', value: String(lit) }]
+            : [{ label: 'Time', value: `${Math.floor(time / 60)}:${String(Math.floor(time % 60)).padStart(2, '0')}` }, { label: 'Braziers lit', value: `${lit} of 6` }, { label: 'Tolls outlasted', value: String(tollsDone) }],
+        });
       }
     },
     idle(dt: number) {
@@ -621,5 +617,4 @@ export const gameDefinition: GameDefinition = {
     { id: 'mode', label: 'Mode', choices: [{ id: 'vigil', label: 'Vigil' }, { id: 'endless', label: 'Endless night' }] },
   ],
   setup,
-  preview: (kit, owned) => buildRobot(kit, pickSkin((id) => owned.includes(id))).group,
 };

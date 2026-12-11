@@ -5,7 +5,9 @@
 // (with a score and whether the player won), and it can ask the host to keep a
 // small blob of settings. The host can tell it which of the game's items the
 // player has, hand back the saved blob, and say that the player paid to
-// continue. The game never sees a wallet, an address, a balance or a price.
+// continue. The kit's menus can also ask the host to open the game's store,
+// which the host draws itself, over the frame: the game never sees a wallet,
+// an address, a balance or a price, and never draws one.
 //
 // Games do not use this file directly. They use the kit in ./kit, which calls it.
 
@@ -36,7 +38,8 @@ type Outbound =
   | { type: 'ready' }
   | { type: 'gameplayStart' }
   | { type: 'gameOver'; score: number; won: boolean }
-  | { type: 'save'; data: string };
+  | { type: 'save'; data: string }
+  | { type: 'store'; item?: string };
 
 const NS = 'arcade-sdk';
 const HOST_NS = 'arcade-host';
@@ -53,6 +56,9 @@ let owned = new Set<string>();
 let saved = '';
 let continueHandler: (() => void) | null = null;
 let canContinue = false;
+let pauseHandler: (() => void) | null = null;
+let storeOpen = false; // the host has a store for this game
+let coinItem = '';     // the id of the paid continue, if the game has one
 let resolveConnected: (() => void) | null = null;
 
 function send(message: Outbound): void {
@@ -72,11 +78,16 @@ window.addEventListener('message', (event: MessageEvent) => {
   if (m.type === 'inventory' && Array.isArray(m.owned) && m.owned.length <= 16) {
     owned = new Set(m.owned.filter((id: unknown): id is string => typeof id === 'string' && ITEM_ID.test(id)));
     if (typeof m.saved === 'string' && m.saved.length <= SAVE_LIMIT) saved = m.saved;
+    storeOpen = m.store === true;
+    coinItem = typeof m.coin === 'string' && ITEM_ID.test(m.coin) ? m.coin : '';
     resolveConnected?.();
     resolveConnected = null;
   } else if (m.type === 'continue' && canContinue && continueHandler) {
     canContinue = false;
     continueHandler();
+  } else if (m.type === 'pause' && pauseHandler) {
+    // The host is about to cover the game (its store). Stop play first.
+    pauseHandler();
   }
 });
 
@@ -124,6 +135,25 @@ export const platform = {
   },
   onContinue(handler: () => void): void {
     continueHandler = handler;
+  },
+  onPause(handler: () => void): void {
+    pauseHandler = handler;
+  },
+  /** True when the host page has a store for this game's items. */
+  hasStore(): boolean {
+    return storeOpen;
+  },
+  /** True when the game has a paid continue the host can sell after a loss. */
+  hasContinue(): boolean {
+    return storeOpen && coinItem !== '';
+  },
+  /** Ask the host to open its store over the game. The host draws it and takes every payment. */
+  openStore(): void {
+    if (storeOpen) send({ type: 'store' });
+  },
+  /** Ask the host to offer the paid continue. Only after a lost run. */
+  offerContinue(): void {
+    if (storeOpen && coinItem && canContinue) send({ type: 'store', item: coinItem });
   },
   loadSaved(): string {
     return saved;

@@ -1,11 +1,8 @@
 // The lamplighter: a small one-wheeled robot in a brimmed cap that carries a
-// lantern on a crook. The same builder makes the robot in the game and the one
-// on the item preview turntable, so a skin looks the same in both.
+// lantern on a crook.
 import * as THREE from 'three';
 import type { Kit } from '../platform/kit/types';
 import { flameTexture, glowTexture, metalTexture } from './textures';
-
-export type SkinId = 'tin' | 'brass-lamplighter' | 'moonglass';
 
 interface Palette {
   body: number; bodyMetal: number; bodyRough: number; bodyGlow: number;
@@ -15,18 +12,8 @@ interface Palette {
   flame: number;
 }
 
-const PALETTES: Record<SkinId, Palette> = {
-  tin: { body: 0x4d8580, bodyMetal: 0.55, bodyRough: 0.58, bodyGlow: 0x000000, trim: 0x9a6b3c, trimMetal: 0.8, trimRough: 0.45, cap: 0x1d2a44, eye: 0xffe2b0, flame: 0xffa64d },
-  'brass-lamplighter': { body: 0xe0a640, bodyMetal: 1, bodyRough: 0.26, bodyGlow: 0x000000, trim: 0x7a2f22, trimMetal: 0.3, trimRough: 0.6, cap: 0x4a1d16, eye: 0xfff0c8, flame: 0xffd166 },
-  moonglass: { body: 0xc4d2ea, bodyMetal: 0.15, bodyRough: 0.14, bodyGlow: 0x22406e, trim: 0x8fb4ff, trimMetal: 0.9, trimRough: 0.2, cap: 0xdfe9ff, eye: 0xbfe6ff, flame: 0x7fc8ff },
-};
-
-/** Which skin a player wears: the highest one they own. */
-export function pickSkin(owns: (id: string) => boolean): SkinId {
-  if (owns('moonglass')) return 'moonglass';
-  if (owns('brass-lamplighter')) return 'brass-lamplighter';
-  return 'tin';
-}
+// Painted tin, a brass trim and a warm flame.
+const PALETTE: Palette = { body: 0x4d8580, bodyMetal: 0.55, bodyRough: 0.58, bodyGlow: 0x000000, trim: 0x9a6b3c, trimMetal: 0.8, trimRough: 0.45, cap: 0x1d2a44, eye: 0xffe2b0, flame: 0xffa64d };
 
 export interface RobotPose {
   time: number;
@@ -81,8 +68,8 @@ function reflections(kit: Kit): THREE.Texture {
   return texture;
 }
 
-export function buildRobot(kit: Kit, skin: SkinId): Robot {
-  const palette = PALETTES[skin];
+export function buildRobot(kit: Kit): Robot {
+  const palette = PALETTE;
   const env = reflections(kit);
   const plate = metalTexture(kit, 31);
   const made: Array<THREE.Material | THREE.BufferGeometry | THREE.Texture> = [plate];
